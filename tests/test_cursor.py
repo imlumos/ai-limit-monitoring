@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from datetime import datetime, timezone
 
-from api.models import KIND_MONEY, TIER_MONTHLY, DeterministicError, TransientFetchError
+from api.models import (KIND_MONEY, TIER_MONTHLY, TIER_WEEKLY_LIMIT,
+                        DeterministicError, TransientFetchError)
 from api.providers import cursor
 from api.registry import get_provider
 
@@ -21,6 +22,11 @@ def fake_jwt(sub="auth0|user_123", exp=None):
     def enc(o):
         return base64.urlsafe_b64encode(json.dumps(o).encode()).decode().rstrip("=")
     return f"{enc({'alg': 'HS256'})}.{enc({'sub': sub, 'exp': exp or time.time() + 3600})}.sig"
+
+
+@pytest.fixture(autouse=True)
+def isolated_grok_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROK_HOME", str(tmp_path))
 
 
 SUMMARY = {
@@ -49,12 +55,13 @@ def calls(monkeypatch):
 
 def test_parse_summary_tiers():
     tiers, msg = cursor.parse_usage_summary(SUMMARY)
-    assert msg == "Cursor Pro+"
+    assert msg == "Grok Build Pro+"
     monthly, auto, api, od = tiers
     assert (monthly.name, monthly.utilization) == (TIER_MONTHLY, 52)
     assert monthly.resets_at
     assert (auto.display_short_label, auto.utilization) == ("Auto", 40)
     assert (api.display_short_label, api.utilization) == ("API", 60)
+    assert (auto.display_label, api.display_label) == ("每月·Grok Build 模型", "每月·其他模型")
     assert od.kind == KIND_MONEY and od.used == 12.34 and od.total == 50 and od.remaining == pytest.approx(37.66)
 
 
@@ -92,6 +99,71 @@ def test_expired_or_missing_local_token(monkeypatch, calls):
     assert not calls
 
 
+def test_encrypted_desktop_token_without_cli_login_explains_setup(monkeypatch, calls):
+    monkeypatch.setattr(cursor, "_read_local_token", lambda: "cursor-safe-storage:v1:encrypted")
+    snap = get_provider("cursor").fetch({})
+    assert not snap.success and snap.credential_status == "not_found"
+    assert "加密" in snap.error_message and "grok login" in snap.error_message
+    assert not calls
+
+
+def test_cli_login_fetches_usage_automatically(tmp_path, monkeypatch, calls):
+    monkeypatch.setattr(cursor, "_read_local_token", lambda: "cursor-safe-storage:v1:encrypted")
+    auth_file = tmp_path / "auth.json"
+    sent = []
+
+    def post(session, url, headers, body, **kwargs):
+        sent.append((url, headers))
+        assert body == {}
+        if url.endswith("/GetCurrentPeriodUsage"):
+            return {"planUsage": {"totalPercentUsed": 12.5, "autoPercentUsed": 1}}, 200
+        assert url.endswith("/GetPlanInfo")
+        return {"planInfo": {"planName": "Super", "includedUsagePeriod": "WEEKLY",
+                             "includedUsageResetsAt": "1893456000000"}}, 200
+
+    monkeypatch.setattr(cursor, "post_json", post)
+    provider = get_provider("cursor")
+    for token in ("first-test-session-token-value", "renewed-test-session-token-value"):
+        original = json.dumps({"cursor::session": {"key": token},
+                               "https://auth.x.ai::session": {"key": "different-session-token"}})
+        auth_file.write_text(original, encoding="utf-8")
+        snap = provider.fetch({})
+        assert snap.success and snap.credential_message == "Grok Build Super"
+        assert [(t.name, t.utilization) for t in snap.tiers] == [(TIER_WEEKLY_LIMIT, 12.5)]
+        assert snap.tiers[0].resets_at
+        assert auth_file.read_text(encoding="utf-8") == original
+        for url, headers in sent[-2:]:
+            assert url.startswith("https://api2.cursor.sh/")
+            assert headers["Authorization"] == f"Bearer {token}" and "Cookie" not in headers
+    assert len(sent) == 4 and not calls
+
+
+def test_cli_ignores_other_grok_login(tmp_path, monkeypatch, calls):
+    monkeypatch.setattr(cursor, "_read_local_token", lambda: None)
+    (tmp_path / "auth.json").write_text(
+        json.dumps({"https://auth.x.ai::session": {"key": "different-session-token"}}),
+        encoding="utf-8")
+    monkeypatch.setattr(cursor, "post_json", lambda *a, **kw: pytest.fail("不应发起 CLI 请求"))
+    snap = get_provider("cursor").fetch({})
+    assert snap.credential_status == "not_found" and not calls
+
+
+def test_cli_fallback_with_missing_plan_preserves_usage(tmp_path, monkeypatch):
+    monkeypatch.setattr(cursor, "_read_local_token", lambda: None)
+    (tmp_path / "auth.json").write_text(
+        json.dumps({"cursor::session": {"key": "test-session-token-value"}}), encoding="utf-8")
+
+    def post(session, url, headers, body, **kwargs):
+        if url.endswith("/GetPlanInfo"):
+            raise TransientFetchError("timeout")
+        return {"planUsage": {"totalPercentUsed": "0"}}, 200
+
+    monkeypatch.setattr(cursor, "post_json", post)
+    snap = get_provider("cursor").fetch({})
+    assert snap.success and snap.tiers[0].utilization == 0
+    assert snap.tiers[0].name != TIER_MONTHLY
+
+
 @pytest.mark.parametrize("text,expected", [
     ("abc%3A%3Aeyj", "WorkosCursorSessionToken=abc%3A%3Aeyj"),
     ("Cookie: a=1; WorkosCursorSessionToken=x", "a=1; WorkosCursorSessionToken=x"),
@@ -108,6 +180,7 @@ def test_unauthorized_marks_expired(monkeypatch):
     monkeypatch.setattr(cursor, "get_json", deny)
     snap = get_provider("cursor").fetch({"cookie": "x"})
     assert not snap.success and snap.credential_status == "expired"
+    assert "Cookie" in snap.error_message and "HTTP 401" in snap.error_message
 
 
 # ====== Grok Bot 周额度 ======

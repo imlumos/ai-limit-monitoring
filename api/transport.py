@@ -24,7 +24,7 @@ ALLOWED_HOSTS = {
     "copilot": {"api.github.com"},
     "volcengine": {"open.volcengineapi.com"},
     "grok": {"grok.com"},
-    "cursor": {"cursor.com"},
+    "cursor": {"cursor.com", "api2.cursor.sh"},
 }
 
 

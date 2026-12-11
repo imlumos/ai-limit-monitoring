@@ -12,7 +12,7 @@
 
 ## 最近更新
 
-- **Cursor**：可读取本机客户端登录状态，也可手填会话 Cookie；展示月度套餐、Auto / API、按量付费和符合条件的 Grok Bot 周额度。统一套餐按共用周额度展示。
+- **Grok Build（原 Cursor）**：自动读取统一版 CLI 或旧版桌面客户端的登录状态，也可填写网页 Cookie。展示用量接口实际返回的套餐档位。
 - **账号管理**：拖拽调整顺序，双击修改名称，勾选悬浮条中要显示的账号。每个账号可单独刷新，并显示最近获取数据的时间。
 - **窗口与外观**：可拖拽调整窗口宽度和详情面板高度；支持背景颜色、不透明度、背景图、自定义软件名称和图标，以及创建桌面快捷方式。
 - **配置迁移**：一个 TOML 文件导入 / 导出设置、代理、图标和背景图，不包含账号和密钥。
@@ -46,7 +46,7 @@ py -3 -m venv .venv
 | --- | --- | --- |
 | Claude（官方订阅） | Claude Code 本地登录文件 | 5 小时、7 天等窗口额度 |
 | Codex（ChatGPT） | Codex CLI 的 ChatGPT 登录文件 | 套餐额度、重置时间 |
-| Cursor | 本机 Cursor 登录状态，或手填 Cookie | 月度套餐、Auto / API、按量付费、Grok Bot |
+| Grok Build（原 Cursor） | 统一版 CLI、旧版桌面客户端，或网页会话 Cookie | 套餐额度和重置时间，档位随登录方式和套餐变化 |
 | Gemini（官方） | Gemini CLI 本地 OAuth 登录文件 | 按模型分组的额度 |
 | Grok（xAI） | Grok CLI 本地登录文件 | 当前周期额度 |
 | GitHub Copilot | GitHub Token | 高级请求剩余次数 |
@@ -57,19 +57,16 @@ py -3 -m venv .venv
 
 ZenMux 和自定义额度查询地址已停用。API 钱包余额与订阅额度是不同的数据，普通推理 API Key 也不一定能查询订阅套餐。
 
-### 添加 Cursor
+### 添加 Grok Build（原 Cursor）
 
-1. 先在本机 Cursor 客户端登录。
-2. 打开本工具的 **设置 → 添加账号**，选择 **Cursor**。
-3. 填写名称，将 **Cookie（可选）** 留空，点击验证并保存。
+1. 准备 [Grok Build 统一版 CLI](https://docs.grok.com/build/overview)，运行 `grok login` 并用同一个 Grok Build 账号完成浏览器登录。已登录统一版 CLI 的账号可跳过此步。
+2. 在悬浮窗打开 **设置 → 添加账号**，选择 **Grok Build（原 Cursor）**。将 **Cookie（可选）** 留空，点击 **验证并保存**。
 
-<img src="image/screenshots/08-添加账号弹窗.png" width="420" alt="添加 Cursor 账号：Cookie 可留空以读取本机客户端登录">
+悬浮窗优先使用可读取的旧版桌面会话。新版桌面客户端加密保存登录凭据，悬浮窗改用 CLI 在 `~/.grok/auth.json` 中保存的会话。设置 `GROK_HOME` 时，悬浮窗从该目录读取。CLI 会话失效后，重新运行 `grok login` 并刷新悬浮窗。
 
-Windows 下默认从 `%APPDATA%\Cursor\User\globalStorage\state.vscdb` 只读获取当前登录状态。本工具不会替 Cursor 续期；过期后请在 Cursor 重新登录，再刷新本工具。
+也可在 [Cursor 用量面板](https://cursor.com/dashboard) 登录，然后手动填写网页的 `WorkosCursorSessionToken` 值。悬浮窗优先使用已填写的 Cookie，并将它保存在系统凭据库。监控多个账号时，可为每个账号填写各自的 Cookie。
 
-如无法读取本机状态，可填写 Cursor 网页会话的 `WorkosCursorSessionToken` 值，或包含该字段的 Cookie 请求头。Cookie 相当于登录凭据，请勿分享、截图或提交到仓库。手填 Cookie 保存在系统凭据库。多个留空 Cookie 的 Cursor 条目都读取同一个本机登录；监控不同账号需分别提供对应 Cookie。
-
-只有接口实际返回的档位才会显示；部分套餐没有 Auto / API 或 Grok Bot 档位。Grok Bot 附加接口失败时，仍保留 Cursor 主额度。
+CLI 会话路径显示套餐额度。网页会话路径还可显示按量付费和符合条件的 Grok Bot 档位。
 
 ## 日常操作
 
@@ -140,7 +137,7 @@ url = "http://127.0.0.1:7890"
 ## 数据与隐私
 
 - 手填密钥和 Cookie 存入系统凭据库；`data/accounts.json` 保存账号标签、平台、启用状态及非秘密字段（例如组织 / 项目 ID）。这些信息也可能涉及隐私，**不要分享整个 `data/`**。
-- Claude、Codex、Gemini、Grok 读取各自本地 CLI 登录文件，Cursor 读取本机登录数据库。凭据用于直接访问相应平台，Gemini 还会进行 OAuth 刷新；本工具不会运行 CLI 来代发请求。
+- Claude、Codex、Gemini、Grok 读取各自的本地 CLI 登录文件。Grok Build 还支持旧版桌面客户端登录。凭据用于直接访问相应平台，Gemini 还会进行 OAuth 刷新；本工具不会运行 CLI 来代发请求。
 - 平台请求限制为指定 HTTPS 主机，禁止重定向，按账号隔离会话。日志有脱敏处理，但不能保证识别任意形式的秘密，请先检查日志再反馈问题。
 - 分享文件或反馈问题前，请先检查账号信息、图片和日志。凭据来源、代理和更新行为见 [安全与隐私说明](SECURITY.md)。
 

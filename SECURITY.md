@@ -4,8 +4,8 @@
 
 - 手填 API Key、AK/SK 和 Cookie 通过 keyring 存入系统凭据库，不写入账号 JSON。凭据写入或删除失败时会提示，并保留可追踪的停用记录。
 - `data/accounts.json` 保存账号标签、平台、启用状态和组织 / 项目 ID 等非秘密字段。这些信息仍可能涉及隐私，请勿上传或共享整个 `data/`。
-- Claude、Codex、Gemini、Grok 读取相应的本地 CLI 登录文件；Cursor 只读本机客户端登录数据库，或使用用户手填 Cookie。程序不会运行 CLI 来代发额度请求。
-- 本地登录文件和系统凭据库的原有安全性由操作系统及对应客户端决定。本工具不会替 Cursor 续期，登录过期后需要在原客户端重新登录。
+- Claude、Codex、Gemini、Grok 读取相应的本地 CLI 登录文件。Grok Build（原 Cursor）使用旧版桌面客户端的明文登录状态、统一版 CLI 的 Cursor 会话或用户填写的网页 Cookie。程序不会运行 CLI 来代发额度请求。
+- Grok Build 的 CLI 会话只用于向 `api2.cursor.sh` 查询用量和套餐，网页 Cookie 只用于 `cursor.com`。会话由原客户端管理，过期后需要重新登录对应客户端。
 
 ## 网络与更新
 

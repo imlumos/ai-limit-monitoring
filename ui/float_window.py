@@ -1041,8 +1041,6 @@ class FloatWindow(QMainWindow):
             # 失败:弹窗留在原地,显示原因,用户可改后重试
             if snapshot.is_transient:
                 dialog.set_status(False, "网络异常,请稍后重试")
-            elif snapshot.credential_status == "expired":
-                dialog.set_status(False, "鉴权失败:Key 无效或已失效")
             else:
                 dialog.set_status(False, snapshot.error_message or "验证失败")
 
